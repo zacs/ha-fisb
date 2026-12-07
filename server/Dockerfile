@@ -24,7 +24,7 @@ RUN make dump978-fa VERSION="${DUMP978_VERSION}" \
       CFLAGS="-Wall -O2 -g -Ilibs" \
       CXXFLAGS="-std=c++11 -Wall -Wno-psabi -O2 -g -Ilibs -DBOOST_ASIO_NO_DEPRECATED" \
  && strip dump978-fa \
- && out="$(./dump978-fa --version || true)" && echo "${out}" && [[ "${out}" == *"${DUMP978_VERSION}"* ]]
+ && out="$(./dump978-fa --version 2>&1 || true)" && echo "${out}" && [[ "${out}" == *"${DUMP978_VERSION}"* ]]
 # The Debian packages that provide the shared libraries dump978-fa links against.
 RUN ldd dump978-fa | awk '$3 ~ /^\// {print $3}' | while read -r lib; do \
       dpkg -S "$(readlink -f "${lib}")" 2>/dev/null || dpkg -S "${lib}" 2>/dev/null \

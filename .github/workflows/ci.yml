@@ -58,9 +58,9 @@ jobs:
       # Everything below runs with networking disabled: the image must work offline.
       - name: dump978-fa and the RTL-SDR driver are installed
         run: |
-          docker run --rm --network none --entrypoint dump978-fa ha-fisb-server:ci --version | tee version.txt || true
+          docker run --rm --network none --entrypoint dump978-fa ha-fisb-server:ci --version 2>&1 | tee version.txt || true
           grep -q 'v11.1' version.txt
-          docker run --rm --network none --entrypoint SoapySDRUtil ha-fisb-server:ci --info | tee info.txt
+          docker run --rm --network none --entrypoint SoapySDRUtil ha-fisb-server:ci --info 2>&1 | tee info.txt
           grep -qi 'rtlsdr' info.txt
       - name: Survey a fixture
         run: |
