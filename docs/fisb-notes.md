@@ -51,6 +51,7 @@ downlinks never reach the decoder.
 |---|---|---|
 | 432 bytes = 8-byte UAT-specific header + 424 bytes application data. | Verified | MD, FD358, captures |
 | Header: 23-bit latitude and 24-bit longitude of the **ground station** (×360/2²⁴), position-valid bit, UTC-coupled bit, app-data-valid bit, 5-bit slot ID, 4-bit TIS-B site ID. | Verified | MD `uat_decode_uplink_mdb`, FD358 |
+| The position-valid bit is **clear** on real uplinks although the position is right: all 963 tg30 uplinks and all 704 FAS uplinks have it clear, UTC-coupled set and app-data-valid set. MD's decoder notes the same and uses the position anyway. Nothing in ha-fisb may depend on this bit. | Verified | tg30, FAS, MD comment in `uat_decode_uplink_mdb` |
 | Application data = sequence of information frames: 9-bit length, 4-bit frame type, then payload. Length 0 + type 0 ends the list. | Verified | MD, FD358 |
 | Frame type 0 = FIS-B APDU, 14 = Current Report List (CRL), 15 = service status. | Verified | FD358; seen in tg30 (0: 6169, 14: 17, 15: 46) |
 | **Type 15 service-status frames list 24-bit addresses of aircraft** receiving TIS-B/ADS-R service. | Decoder | FD358 `service_status_frame.py` (cites DO-282C) |
@@ -187,7 +188,7 @@ measures latency instead of assuming it.
 | Product 63 arrives at scale 0, product 64 at scale 1. | Verified | tg30: 63 → sf 0 (898), 64 → sf 1 (1087); FAS: 63 → sf 0 |
 | NEXRAD RLE byte = (run length − 1) in the top 5 bits, intensity in the low 3; runs must total exactly 128. | Verified | MD, FD358 |
 | Empty-block bitmap: byte 3 low nibble = bitmap length L; high nibble bits flag blocks b+1…b+4 (LSB first); following bytes flag b+5… The header block b itself is empty. | Verified for scale 0 (MD and FD358 agree) |
-| Empty-block stepping at **scale 1**: MD steps 1 block number per bit; FD358 steps 5. | **Open**. Resolve in M1 with tg30's 55 scale-1 empty-block messages, by checking for a consistent tiling with no overlap with RLE blocks. Regional (scale 0) is unaffected. |
+| Empty-block stepping at **scale 1**: MD steps 1 block number per bit; FD358 steps 5. | **Open, strong evidence for 5.** All 1087 scale-1 (CONUS) block numbers in tg30 lie on a 5 × 5 lattice: row mod 5 = 4 and column mod 5 = 0 (`server/tests/test_global_block.py`). A step of 1 would name blocks off that lattice. Confirm in M1 by decoding tg30's 55 scale-1 empty-block messages and checking that they tile with the RLE blocks without overlap. Regional (scale 0) is unaffected. |
 
 Size at home latitude (47.6 N):
 - Regional bin: 1.5′ × 1′ ≈ **1.87 km (E–W) × 1.85 km (N–S)**. One block ≈ 60 km × 7.4 km.
@@ -219,8 +220,9 @@ type**, so snow is shown as rain.
 - **Open:** whether the MRMS switch changed level boundaries. Nothing found says so. Check it against
   your recordings: the level histogram, and agreement with METAR precipitation reports.
 - **Implication for Seattle:** much drizzle sits below 20 dBZ, so it shows up as level 1 at best,
-  and the FAA treats level 1 as background. The default "rain" threshold is level 2, level 1 is
-  reported separately as "very light / drizzle possible", and the threshold is configurable.
+  and the FAA treats level 1 as background. By your choice, the default "rain" threshold is
+  **level 1**, configurable with `FISB_NOWCAST_RAIN_LEVEL`. Level 1 also picks up clutter and virga,
+  so a level-1-only signal gets lower confidence.
 
 ## 8. Lightning (product 103)
 
@@ -236,8 +238,8 @@ type**, so snow is shown as rain.
 
 | Fixture | Licence | Notes |
 |---|---|---|
-| tg30.978 (rand-projects/fisb-decode) | BSD-2-Clause-Patent | Keep the notice. Type-15 frames get zeroed when vendored. |
-| FlightAware `sample-data.txt.gz` | BSD-2-Clause | Keep the notice. Uplinks only (drop the `-` lines). Type-15 frames zeroed. |
+| tg30.978 (rand-projects/fisb-decode) | BSD-2-Clause-Patent | **Vendored** as `server/tests/fixtures/tg30-uplinks.txt.gz`, type-15 frames zeroed. Notice in `THIRD_PARTY_NOTICES.md`. |
+| FlightAware `sample-data.txt.gz` | BSD-2-Clause | **Vendored** as `server/tests/fixtures/fa-sample-uplinks.txt.gz`, uplinks only, type-15 frames zeroed. Notice in `THIRD_PARTY_NOTICES.md`. |
 | GDL90 ICD §5.1.4 worked NEXRAD example (two 424-byte application data fields, a test pattern over northern Oregon) | Garmin document hosted by FAA; quoting test vectors for interoperability testing. To confirm before vendoring. | Known-answer test for block geometry and RLE |
 | Your M0 recordings | yours | The main source of truth |
 

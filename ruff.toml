@@ -1,0 +1,19 @@
+line-length = 120
+target-version = "py312"
+extend-exclude = ["**/fixtures/**"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "ASYNC", "PL", "PT"]
+ignore = [
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915",  # complexity counts: judged in review
+    "PLR2004",                                   # magic values: protocol constants are clearer inline
+    "PLC0415",                                   # imports inside functions keep CLI start-up light
+    "RUF001", "RUF002", "RUF003",                # ambiguous unicode in text (degree signs, dashes)
+]
+
+[lint.isort]
+known-first-party = ["fisb_server"]
+known-local-folder = ["helpers"]
+
+[lint.per-file-ignores]
+"server/tests/**" = ["PLW0603", "SLF001", "PT018", "ASYNC109", "ASYNC110"]

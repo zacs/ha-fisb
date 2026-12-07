@@ -5,7 +5,7 @@ An offline weather forecast for Home Assistant, built only from what an RTL-SDR 
 the methods, and the milestones. The FIS-B facts it relies on, and their sources, are in
 [`fisb-notes.md`](fisb-notes.md).
 
-Status: **draft for review**. No code yet.
+Status: **agreed 2026-12-07** (decisions in §10). M0 built: waiting for your recordings.
 
 ## 0. Ground rules
 
@@ -78,9 +78,18 @@ Your NOAA container selects its dongle **by index** (`rtl_fm -d 0`, probing with
 and runs privileged. With two dongles, index 0 is whichever enumerates first. That can be the
 978 dongle, and then rtl_fm either fails to claim it or grabs it before we do. Selecting our dongle
 by serial protects us, but not the NOAA container. The fix belongs in that repo: select by serial
-there too. librtlsdr's `verbose_device_search` accepts a serial string for `rtl_fm -d`; I'll verify
-the same for `rtl_eeprom` before proposing it. That is a separate change in a separate repo, and I
-won't make it unless you ask.
+there too.
+
+Checked in librtlsdr (osmocom `convenience.c`, `rtl_fm.c`, `rtl_test.c`, `rtl_eeprom.c`):
+- `rtl_fm -d` and `rtl_test -d` go through `verbose_device_search`. That accepts an index or a
+  serial, matched exactly first, then as a prefix, then as a suffix.
+- `rtl_eeprom -d` takes an index only (`atoi`), so it can't be the probe for a serial.
+- `verbose_device_search` tries the string as a number first (`strtol` base 0, so a leading `0`
+  means octal). A serial that parses to a valid index is treated as that index. `00000978` is safe
+  (the `9` stops the octal parse). Avoid serials like `00000001`.
+
+The patch is in [`contrib/ha-noaa_weather_radio/`](../contrib/ha-noaa_weather_radio/), ready for
+`git am` in that repo.
 
 ## 2. Decoder choice and licences
 
@@ -105,7 +114,7 @@ fisb-decode where they encode DO-358B knowledge.**
   licensed.
 
 **Repo licence: MIT**, matching ha-noaa_weather_radio. MIT is compatible with BSD-2-Clause and
-BSD-2-Clause-Patent sources as long as their notices are kept. *Needs your OK.*
+BSD-2-Clause-Patent sources as long as their notices are kept. *Agreed.*
 
 ## 3. Server components
 
@@ -118,7 +127,9 @@ in WAL mode. No ORM.
 server/
   Dockerfile, docker-compose.yml, config.example.yaml, pyproject.toml
   fisb_server/
-    __main__.py          entry point, subcommands: serve | record | replay | survey | probe
+    __main__.py, cli.py  entry point, subcommands: run | survey | probe | healthcheck (M0); replay (M1)
+    app.py               the service: supervision, ingest, recording, per-minute statistics
+    survey.py            reception statistics for the log and for `fisb survey`
     config.py            YAML + FISB_* env overrides, validation
     supervisor.py        dump978-fa child process, dongle probe, backoff, watchdog
     ingest.py            TCP 30978 / file replay → uplink stream; drops '-' lines
@@ -156,7 +167,8 @@ home:
   elevation_m: null         # optional; else from nearest airport
 nowcast:
   radius_km: 250
-  rain_level: 2             # 2 = ≥20 dBZ; set 1 to include drizzle-range echoes
+  rain_level: 1             # 1 = ≥5 dBZ (catches drizzle, and more clutter/virga); 2 = ≥20 dBZ
+                            # env / docker-compose: FISB_NOWCAST_RAIN_LEVEL
 stations:
   auto_radius_km: 100       # pick TAF/METAR stations automatically …
   include: [KSEA, KBFI, KRNT, KPAE, KPWT, KTIW, KOLM]   # … or list them
@@ -446,7 +458,7 @@ Each milestone ends with something you can run, plus tests.
 
 | | Deliverable | You run | Done when |
 |---|---|---|---|
-| **M0** reception proof | Dockerfile (dump978-fa v11.1 built from source) + compose + `fisb record` + `fisb survey` + `fisb probe` | `docker compose up -d`; recordings appear in `./data/recordings`; the logs show per-minute counts | Dongle selected by serial. Hourly gzip files of `+` lines (no `-` lines, type-15 frames zeroed). The per-minute log shows uplinks, ground stations (position, class, RSSI), and product counts by ID and 413 subtype. You send back a few hours of recordings. |
+| **M0** reception proof | Dockerfile (dump978-fa v11.1 built from source) + compose + `fisb run` (with recording on) + `fisb survey` + `fisb probe` | `docker compose up -d`; recordings appear in `./data/recordings`; the logs show per-minute counts | Dongle selected by serial. Hourly gzip files of `+` lines (no `-` lines, type-15 frames zeroed). The per-minute log shows uplinks, ground stations (position, class, RSSI), and product counts by ID and 413 subtype. You send back a few hours of recordings. |
 | **M1** decode + store | Decoders (uplink/APDU/DLAC/blocks/413), METAR/TAF/WINDS parsers, SQLite store, `fisb replay` | `fisb replay recording.gz` | Fixtures decode with golden results; radar frames assembled with completeness; scale-1 empty-block stepping settled; restart keeps state |
 | **M2** nowcast | Frame grid, motion, extrapolation, ensemble, lightning | `fisb nowcast --at <time>` on a recording | Synthetic tests pass (vector error < 10%, ETA within ±2 min for constant motion); runs on your recordings, with plots in the debug output |
 | **M3** hourly + current | TAF blend, temperature model, current conditions, freezing level | `fisb forecast` on a recording | TAF corpus tests pass; the forecast stops where TAFs stop; every field has a source and an expiry |
@@ -464,20 +476,20 @@ Each milestone ends with something you can run, plus tests.
 | Scale-1 empty-block stepping (decoders disagree) | Resolve with tg30 in M1; affects only CONUS |
 | CONUS level 0/1 semantics unconfirmed | The nowcast uses regional radar only |
 | MRMS level boundaries | Compare the level histogram with METAR precipitation in your data |
-| Drizzle under the radar threshold | Level 1 reported separately; set expectations in the docs |
+| Drizzle under the radar threshold; level 1 also catches clutter and virga | Default `rain_level` 1 (your choice), overridable in docker-compose; confidence is lowered when the home signal is level 1 only |
 | PSCZ and orographic development | Stated as a limit; the TAF blend carries some of it |
 | TAF temperature weakness | Labelled low-confidence; scoring (stretch) will quantify it |
 | Dongle contention with the NOAA container | Select by serial here; recommend the same there (§1) |
 | GDL90 example reuse terms | Confirm before vendoring; otherwise generate an equivalent synthetic test |
 
-## 10. Decisions needed from you
+## 10. Decisions (2026-12-07)
 
-1. **Licence:** MIT for this repo (it uses BSD-2 and BSD-2-Patent code with notices; no GPL)?
-2. **Container shape:** one image that builds dump978-fa and runs it as a child process (my
-   recommendation), with an option to read an external dump978 instead?
-3. **Rain threshold default:** level 2 (≥ 20 dBZ, the FAA "precipitation" boundary), with level 1
-   reported as "very light/drizzle possible"? Or should level 1 count as rain by default, which
-   catches more Seattle drizzle but also more clutter and virga?
-4. **Daily/twice-daily forecast:** OK to ship hourly only, since there's no honest data past ~30 h?
-5. **NOAA dongle selection:** do you want me to prepare the select-by-serial change for
-   ha-noaa_weather_radio as a separate piece of work later?
+1. **Licence:** MIT.
+2. **Container shape:** one image that builds dump978-fa and runs it as a child process, with an
+   option to read an external dump978 instead.
+3. **Rain threshold:** default **level 1** (≥ 5 dBZ), so drizzle-range echoes count as rain. It is
+   a flag in docker-compose (`FISB_NOWCAST_RAIN_LEVEL`, 1–7). Level-1-only signals get lower
+   confidence, because level 1 also carries clutter and virga.
+4. **Forecast:** hourly only. No daily or twice-daily.
+5. **NOAA dongle selection:** delivered as a patch file for ha-noaa_weather_radio
+   (`contrib/ha-noaa_weather_radio/`).
