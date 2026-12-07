@@ -1,0 +1,41 @@
+# fisb-server. Copy .env.example to .env and set your dongle's serial, then:
+#   docker compose up -d --build
+#   docker compose logs -f
+# List dongles and their serials:   docker compose run --rm fisb probe
+# Summarise recordings:             docker compose run --rm fisb survey /data/recordings/uplink-*.txt.gz
+#
+# The host must not have the DVB-T kernel driver bound to the dongle (blacklist dvb_usb_rtl28xxu).
+# Not for flight use.
+
+services:
+  fisb:
+    build: .
+    image: ha-fisb-server:local
+    container_name: fisb
+    restart: unless-stopped
+    stop_grace_period: 30s
+    # The dongle is found by serial through the USB bus. Mounting the whole bus (instead of
+    # passing one device node) keeps it working after a replug; the cgroup rule allows USB
+    # character devices (major 189) only.
+    device_cgroup_rules:
+      - "c 189:* rmw"
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+      - ./data:/data
+      - ./config:/config:ro
+    environment:
+      FISB_RECEIVER_MODE: "${FISB_RECEIVER_MODE:-internal}"
+      # EEPROM serial of the 978 MHz dongle. Always a serial, never an index.
+      FISB_RECEIVER_SDR_SERIAL: "${FISB_SDR_SERIAL:-00000978}"
+      FISB_RECEIVER_GAIN: "${FISB_GAIN:-max}"
+      FISB_RECEIVER_PPM: "${FISB_PPM:-0}"
+      # Lowest NEXRAD level that counts as rain: 1 (>= 5 dBZ, catches drizzle) ... 7 (>= 55 dBZ).
+      FISB_NOWCAST_RAIN_LEVEL: "${FISB_RAIN_LEVEL:-1}"
+      FISB_RECORDING_ENABLED: "${FISB_RECORDING:-true}"
+      FISB_RECORDING_RETENTION_DAYS: "${FISB_RECORDING_RETENTION_DAYS:-14}"
+      FISB_LOGGING_LEVEL: "${FISB_LOG_LEVEL:-INFO}"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint and offline check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install ruff==0.17.6
+      - run: ruff check . --output-format github
+      - run: ruff format --check .
+      - name: No internet access from runtime code
+        run: python tools/check_offline.py
+
+  server-tests:
+    name: Server tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e 'server[test]'
+      - run: pytest
+        working-directory: server
+
+  docker:
+    name: Server image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: server
+          load: true
+          tags: ha-fisb-server:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      # Everything below runs with networking disabled: the image must work offline.
+      - name: dump978-fa and the RTL-SDR driver are installed
+        run: |
+          docker run --rm --network none --entrypoint dump978-fa ha-fisb-server:ci --version 2>&1 | tee version.txt || true
+          grep -q 'v11.1' version.txt
+          docker run --rm --network none --entrypoint SoapySDRUtil ha-fisb-server:ci --info 2>&1 | tee info.txt
+          grep -qi 'rtlsdr' info.txt
+      - name: Survey a fixture
+        run: |
+          docker run --rm --network none -v "$PWD/server/tests/fixtures:/fixtures:ro" \
+            ha-fisb-server:ci survey /fixtures/tg30-uplinks.txt.gz | tee survey.txt
+          grep -q 'Uplinks: 963' survey.txt
+      - name: Missing dongle is reported, not crashed on
+        run: |
+          docker run -d --name fisb --network none \
+            -e FISB_RECEIVER_SDR_SERIAL=00000978 -e FISB_LOGGING_STATS_INTERVAL_SECONDS=10 \
+            ha-fisb-server:ci
+          sleep 25
+          docker logs fisb 2>&1 | tee run.log
+          grep -q 'serial 00000978 not found or busy' run.log
+          docker exec fisb cat /data/status.json | tee status.json
+          grep -q '"state": "no_device"' status.json
+          test "$(docker inspect -f '{{.State.Running}}' fisb)" = true
+          docker stop fisb

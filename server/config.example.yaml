@@ -1,0 +1,38 @@
+# fisb-server configuration. Copy to ./config/config.yaml (mounted at /config) if you prefer a
+# file to environment variables. Every key can be overridden by FISB_<SECTION>_<KEY>, and
+# environment variables win. Unknown keys are an error. The values shown are the defaults.
+
+receiver:
+  # internal: run dump978-fa in this container on the dongle below.
+  # external: read the raw port of a dump978 you run yourself (set `external`).
+  mode: internal
+  # EEPROM serial of the 978 MHz dongle, quoted. Required in internal mode. Never an index.
+  sdr_serial: "00000978"
+  gain: max            # max | auto | dB, e.g. "42.1"
+  ppm: 0
+  raw_bind: "127.0.0.1:30978"           # where the internal dump978-fa serves raw messages
+  external: "tcp://127.0.0.1:30978"     # external mode only
+  dump978_binary: dump978-fa
+  watchdog_seconds: 900                 # restart dump978-fa after this long without an uplink
+
+home:
+  # Your location, used from M2 on. Keep it in your own copy, not in the repository.
+  latitude: null
+  longitude: null
+  elevation_m: null
+
+nowcast:
+  radius_km: 250
+  rain_level: 1        # lowest NEXRAD level counted as rain: 1 (>= 5 dBZ) ... 7 (>= 55 dBZ)
+
+recording:
+  enabled: false       # docker-compose.yml turns this on for M0
+  dir: /data/recordings
+  retention_days: 14
+
+storage:
+  data_dir: /data
+
+logging:
+  level: INFO
+  stats_interval_seconds: 60
