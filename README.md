@@ -13,7 +13,6 @@ relies on and where each was checked.
 |---|---|
 | [`server/`](server/) | The receiver and forecast server (Docker). M0: receive, record and count uplinks. |
 | `custom_components/fisb_weather/` | The Home Assistant integration (from M5). |
-| [`contrib/ha-noaa_weather_radio/`](contrib/ha-noaa_weather_radio/) | A patch that lets the NOAA weather radio container select its dongle by serial, so the two containers never swap dongles. |
 | [`tools/check_offline.py`](tools/check_offline.py) | CI check: runtime code has no HTTP clients and no external URLs. |
 
 ## Running M0
@@ -36,9 +35,6 @@ antenna hear, and with which products? You run it for a few hours and send back 
   ```bash
   sudo modprobe -r dvb_usb_rtl28xxu
   ```
-
-- If the NOAA weather radio container shares the host, apply
-  [its patch](contrib/ha-noaa_weather_radio/README.md) so it selects its dongle by serial too.
 
 ### Start it
 

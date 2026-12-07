@@ -73,23 +73,16 @@ about 20 lines of Dockerfile and gives a reproducible pin.
 
 USB access: `devices: [/dev/bus/usb]` rather than `privileged: true`.
 
-### Dongle conflict with ha-noaa_weather_radio
-Your NOAA container selects its dongle **by index** (`rtl_fm -d 0`, probing with `rtl_eeprom -d 0`)
-and runs privileged. With two dongles, index 0 is whichever enumerates first. That can be the
-978 dongle, and then rtl_fm either fails to claim it or grabs it before we do. Selecting our dongle
-by serial protects us, but not the NOAA container. The fix belongs in that repo: select by serial
-there too.
+### Dongle selection
+The dongle is always selected by its EEPROM serial (`--sdr driver=rtlsdr,serial=…`), never by
+index: indexes follow USB enumeration order and change when other dongles are plugged in. A
+missing dongle is reported as `no_device` in the status. If dump978-fa fails for any other reason
+(for example, another program holds the dongle), its exit code and output are in the status and
+the log. Either way the server keeps retrying with backoff. Other SDR software on the host is
+outside ha-fisb's scope.
 
-Checked in librtlsdr (osmocom `convenience.c`, `rtl_fm.c`, `rtl_test.c`, `rtl_eeprom.c`):
-- `rtl_fm -d` and `rtl_test -d` go through `verbose_device_search`. That accepts an index or a
-  serial, matched exactly first, then as a prefix, then as a suffix.
-- `rtl_eeprom -d` takes an index only (`atoi`), so it can't be the probe for a serial.
-- `verbose_device_search` tries the string as a number first (`strtol` base 0, so a leading `0`
-  means octal). A serial that parses to a valid index is treated as that index. `00000978` is safe
-  (the `9` stops the octal parse). Avoid serials like `00000001`.
-
-The patch is in [`contrib/ha-noaa_weather_radio/`](../contrib/ha-noaa_weather_radio/), ready for
-`git am` in that repo.
+The serial must be quoted in YAML: unquoted, `00000162` would be read as the octal number 114. The
+config loader refuses a serial that YAML did not read as a string.
 
 ## 2. Decoder choice and licences
 
@@ -113,7 +106,7 @@ fisb-decode where they encode DO-358B knowledge.**
 - A focused decoder is easy to test with known-answer fixtures and keeps the repo permissively
   licensed.
 
-**Repo licence: MIT**, matching ha-noaa_weather_radio. MIT is compatible with BSD-2-Clause and
+**Repo licence: MIT.** MIT is compatible with BSD-2-Clause and
 BSD-2-Clause-Patent sources as long as their notices are kept. *Agreed.*
 
 ## 3. Server components
@@ -479,7 +472,7 @@ Each milestone ends with something you can run, plus tests.
 | Drizzle under the radar threshold; level 1 also catches clutter and virga | Default `rain_level` 1 (your choice), overridable in docker-compose; confidence is lowered when the home signal is level 1 only |
 | PSCZ and orographic development | Stated as a limit; the TAF blend carries some of it |
 | TAF temperature weakness | Labelled low-confidence; scoring (stretch) will quantify it |
-| Dongle contention with the NOAA container | Select by serial here; recommend the same there (§1) |
+| Another program on the host holds the dongle | Selected by serial; dump978-fa's failure is shown in the status and log, and retried with backoff |
 | GDL90 example reuse terms | Confirm before vendoring; otherwise generate an equivalent synthetic test |
 
 ## 10. Decisions (2026-12-07)
@@ -491,5 +484,5 @@ Each milestone ends with something you can run, plus tests.
    a flag in docker-compose (`FISB_NOWCAST_RAIN_LEVEL`, 1–7). Level-1-only signals get lower
    confidence, because level 1 also carries clutter and virga.
 4. **Forecast:** hourly only. No daily or twice-daily.
-5. **NOAA dongle selection:** delivered as a patch file for ha-noaa_weather_radio
-   (`contrib/ha-noaa_weather_radio/`).
+5. **Other SDR software on the host:** out of scope. ha-fisb selects its own dongle by serial
+   and manages nothing else.
