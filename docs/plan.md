@@ -120,11 +120,12 @@ in WAL mode. No ORM.
 server/
   Dockerfile, docker-compose.yml, config.example.yaml, pyproject.toml
   fisb_server/
-    __main__.py, cli.py  entry point, subcommands: run | survey | probe | healthcheck (M0); replay (M1)
+    __main__.py, cli.py  entry point, subcommands: run | survey | probe | rfcheck | healthcheck (M0); replay (M1)
     app.py               the service: supervision, ingest, recording, per-minute statistics
     survey.py            reception statistics for the log and for `fisb survey`
     config.py            YAML + FISB_* env overrides, validation
     supervisor.py        dump978-fa child process, dongle probe, backoff, watchdog
+    rfcheck.py           M0: raw-sample check of the dongle (clipping, noise, FIS-B bursts)
     ingest.py            TCP 30978 / file replay → uplink stream; drops '-' lines
     recorder.py          M0: hourly-rotated gzip of '+'/'!' lines, type-15 frames zeroed
     decode/              uplink.py apdu.py dlac.py global_block.py geometry.py text413.py
@@ -451,7 +452,7 @@ Each milestone ends with something you can run, plus tests.
 
 | | Deliverable | You run | Done when |
 |---|---|---|---|
-| **M0** reception proof | Dockerfile (dump978-fa v11.1 built from source) + compose + `fisb run` (with recording on) + `fisb survey` + `fisb probe` | `docker compose up -d`; recordings appear in `./data/recordings`; the logs show per-minute counts | Dongle selected by serial. Hourly gzip files of `+` lines (no `-` lines, type-15 frames zeroed). The per-minute log shows uplinks, ground stations (position, class, RSSI), and product counts by ID and 413 subtype. You send back a few hours of recordings. |
+| **M0** reception proof | Dockerfile (dump978-fa v11.1 built from source) + compose + `fisb run` (with recording on) + `fisb survey` + `fisb probe` + `fisb rfcheck` | `docker compose up -d`; recordings appear in `./data/recordings`; the logs show per-minute counts | Dongle selected by serial. Hourly gzip files of `+` lines (no `-` lines, type-15 frames zeroed). The per-minute log shows uplinks, ground stations (position, class, RSSI), and product counts by ID and 413 subtype. You send back a few hours of recordings. |
 | **M1** decode + store | Decoders (uplink/APDU/DLAC/blocks/413), METAR/TAF/WINDS parsers, SQLite store, `fisb replay` | `fisb replay recording.gz` | Fixtures decode with golden results; radar frames assembled with completeness; scale-1 empty-block stepping settled; restart keeps state |
 | **M2** nowcast | Frame grid, motion, extrapolation, ensemble, lightning | `fisb nowcast --at <time>` on a recording | Synthetic tests pass (vector error < 10%, ETA within ±2 min for constant motion); runs on your recordings, with plots in the debug output |
 | **M3** hourly + current | TAF blend, temperature model, current conditions, freezing level | `fisb forecast` on a recording | TAF corpus tests pass; the forecast stops where TAFs stop; every field has a source and an expiry |
@@ -464,7 +465,7 @@ Each milestone ends with something you can run, plus tests.
 
 | Risk | Plan |
 |---|---|
-| Ground-level reception near Seattle: stations heard, tier, signal | M0 answers it. If only a surface or low-tier station is heard, there will be no CONUS radar and only 150 NM of regional radar. The design already depends only on regional radar. |
+| Ground-level reception near Seattle: stations heard, tier, signal | M0 answers it; `fisb rfcheck` tells "no signal reaches the dongle" from "signal too weak to decode" and from overload. If only a surface or low-tier station is heard, there will be no CONUS radar and only 150 NM of regional radar. The design already depends only on regional radar. |
 | AIM and AC disagree on cadence | Measure actual cadence; no hardcoded intervals |
 | Scale-1 empty-block stepping (decoders disagree) | Resolve with tg30 in M1; affects only CONUS |
 | CONUS level 0/1 semantics unconfirmed | The nowcast uses regional radar only |

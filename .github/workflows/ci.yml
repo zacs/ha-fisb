@@ -79,3 +79,10 @@ jobs:
           grep -q '"state": "no_device"' status.json
           test "$(docker inspect -f '{{.State.Running}}' fisb)" = true
           docker stop fisb
+      - name: rfcheck loads librtlsdr and reports a missing dongle
+        run: |
+          code=0
+          docker run --rm --network none ha-fisb-server:ci rfcheck --serial 00000978 > rfcheck.txt 2>&1 || code=$?
+          cat rfcheck.txt
+          test "$code" = 1
+          grep -q 'No RTL-SDR dongles found' rfcheck.txt

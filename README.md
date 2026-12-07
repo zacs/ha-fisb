@@ -74,6 +74,10 @@ INFO [fisb_server.app] last 60s: uplinks=62 station[40.04,-86.26 site=12~medium 
 the logs from `[dump978-fa]`. If the dongle isn't found, the log says so and names the serial it
 looked for. The receiver is restarted automatically if uplinks stop.
 
+To see what actually reaches the dongle (overload, noise, and FIS-B bursts too weak to decode),
+stop the service and run `fisb rfcheck`. See
+[server/README.md](server/README.md#when-nothing-is-received).
+
 ### Send back the recordings
 
 After a few hours (a day is better), look at what was heard:
