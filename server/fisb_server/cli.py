@@ -1,4 +1,4 @@
-"""Command line: ``fisb run | survey | probe | healthcheck``."""
+"""Command line: ``fisb run | survey | probe | rfcheck | healthcheck``."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import sys
 import time
 from pathlib import Path
@@ -79,6 +80,46 @@ def cmd_probe(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_rfcheck(args: argparse.Namespace) -> int:
+    from fisb_server import rfcheck
+
+    env = dict(os.environ)
+    if args.serial:
+        env["FISB_RECEIVER_SDR_SERIAL"] = args.serial
+    try:
+        cfg = load_config(args.config, env)
+    except ConfigError as err:
+        print(f"configuration error: {err}", file=sys.stderr)
+        return 2
+    serial = cfg.receiver.sdr_serial
+    if not serial:
+        print("no dongle serial: pass --serial or set FISB_RECEIVER_SDR_SERIAL", file=sys.stderr)
+        return 2
+    if not 0.5 <= args.seconds <= 60:
+        print("--seconds must be between 0.5 and 60", file=sys.stderr)
+        return 2
+    if not 24 <= args.freq <= 1766:
+        print("--freq must be between 24 and 1766 MHz", file=sys.stderr)
+        return 2
+    ppm = cfg.receiver.ppm if args.ppm is None else args.ppm
+    try:
+        rfcheck.check(
+            serial,
+            gain_request=args.gain,
+            configured_gain=cfg.receiver.gain,
+            seconds=args.seconds,
+            freq_hz=round(args.freq * 1e6),
+            ppm=round(ppm),
+        )
+    except ValueError as err:
+        print(f"rfcheck: {err}", file=sys.stderr)
+        return 2
+    except rfcheck.RtlSdrError as err:
+        print(f"rfcheck: {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_healthcheck(args: argparse.Namespace) -> int:
     """Exit 0 if the service loop is alive (status file fresh). Says nothing about signal."""
     try:
@@ -116,6 +157,26 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("probe", help="list connected RTL-SDR dongles and their serials")
     p.add_argument("-v", "--verbose", action="store_true")
     p.set_defaults(func=cmd_probe)
+
+    p = sub.add_parser(
+        "rfcheck",
+        help="measure what reaches the dongle: overload, noise, FIS-B bursts (stop fisb first)",
+        description="Read a few seconds of samples at each of several gains and report clipping, the noise "
+        "level and FIS-B uplink bursts, decodable or not. The dongle must be free: stop fisb first. "
+        "Samples are analysed in memory and discarded.",
+    )
+    p.add_argument("--config")
+    p.add_argument("--serial", help="dongle serial (default: receiver.sdr_serial)")
+    p.add_argument(
+        "--gain",
+        default="sweep",
+        help="'sweep' (default: 0 dB to max in about 10 dB steps, auto and the configured gain), "
+        "or a comma-separated list of dB values, 'max' and 'auto'",
+    )
+    p.add_argument("--seconds", type=float, default=3.0, help="seconds per gain (default 3)")
+    p.add_argument("--freq", type=float, default=978.0, help="MHz (default 978; others only to compare)")
+    p.add_argument("--ppm", type=float, help="frequency correction (default: receiver.ppm)")
+    p.set_defaults(func=cmd_rfcheck)
 
     p = sub.add_parser("healthcheck", help="container health check")
     p.add_argument("--config")
