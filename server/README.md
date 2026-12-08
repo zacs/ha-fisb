@@ -70,7 +70,8 @@ selects it by serial. The samples are analysed in memory and discarded; nothing 
 | `other bursts` | Bursts of any other length. |
 
 Below the table, a few lines say what it means: which gains overload, whether FIS-B uplinks reach
-the dongle and at what strength, and which gain to try. Options:
+the dongle and at what strength, and which gain to try. Bursts at gains that clip are left out of
+that reading, because overload (and on auto, the tuner's AGC reacting to it) can make them. Options:
 
 - `--gain 20.7,33.8,auto`: only these gains. `max` is the tuner's highest.
 - `--seconds 10`: listen longer at each gain.
