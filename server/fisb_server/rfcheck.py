@@ -421,6 +421,9 @@ def verdict(results: Sequence[GainResult], freq_hz: int) -> list[str]:
     """Plain-language reading of the table."""
     lines: list[str] = []
     clipping = [r.gain for r in results if r.analysis.clipped >= CLIP_WARN]
+    # Bursts are judged only at gains that don't clip: overload (and the AGC reacting to it on
+    # auto) makes power steps that look like bursts.
+    unclipped = [r for r in results if r.analysis.clipped < CLIP_WARN]
     if clipping:
         lines.append(
             f"Overload: samples clip at gain {', '.join(clipping)}. Stay well below that: a tuner overloaded by "
@@ -428,8 +431,10 @@ def verdict(results: Sequence[GainResult], freq_hz: int) -> list[str]:
         )
     if freq_hz != UAT_HZ:
         lines.append("Bursts are only judged at 978 MHz.")
+    elif not unclipped:
+        lines.append("Every gain tried clips, so bursts can't be judged. Try lower gains.")
     else:
-        usable = [r for r in results if r.analysis.fisb_timing and r.analysis.clipped < CLIP_WARN]
+        usable = [r for r in unclipped if r.analysis.fisb_timing]
         if usable:
             snr = max(r.analysis.best_snr_db or -math.inf for r in usable)
             # The lowest gain that does about as well: more gain only brings overload closer.
@@ -453,17 +458,19 @@ def verdict(results: Sequence[GainResult], freq_hz: int) -> list[str]:
                 lines.append("If dump978-fa still counts uplinks=0, send this output along with the fisb log.")
         elif any(r.analysis.fisb_timing for r in results):
             lines.append("FIS-B uplinks appear only at gains that clip. Lower the gain until clipping stops.")
-        elif any(r.analysis.uplinks for r in results):
+        elif any(r.analysis.uplinks for r in unclipped):
             lines.append(
                 "Some bursts have uplink length but not FIS-B timing: probably interference, not a ground station."
             )
         else:
-            lines.append(
-                "No FIS-B uplink bursts at any gain, not even ones too weak to decode. Gain can't fix that: "
-                "little or no 978 MHz signal reaches the dongle. Check the path from the antenna at 978 MHz "
-                "(cable, splitter, filters, LNA) and whether a ground station is in range."
+            line = (
+                "No FIS-B uplink bursts at any gain that doesn't clip, not even ones too weak to decode. Gain "
+                "can't fix that: little or no 978 MHz signal reaches the dongle. Check the path from the antenna "
+                "at 978 MHz (cable, splitter, filters, LNA) and whether a ground station is in range."
             )
-    unclipped = [r for r in results if r.analysis.clipped < CLIP_WARN]
+            if any(r.analysis.uplinks or r.analysis.other_bursts for r in results):
+                line += " Bursts at gains that clip are left out: overload can make them."
+            lines.append(line)
     if unclipped:
         loudest = max(unclipped, key=lambda r: r.analysis.tone_db)
         a = loudest.analysis

@@ -519,9 +519,28 @@ def test_verdict_weak_uplinks() -> None:
 def test_verdict_no_bursts() -> None:
     results = [rc.GainResult(g, analysis()) for g in ("0.0", "49.6", "auto")]
     text = "\n".join(rc.verdict(results, rc.UAT_HZ))
-    assert "No FIS-B uplink bursts at any gain" in text
+    assert "No FIS-B uplink bursts at any gain that doesn't clip" in text
+    assert "left out" not in text
     assert "Overload" not in text
     assert "narrow signal" not in text
+
+
+def test_verdict_ignores_bursts_at_gains_that_clip() -> None:
+    # A real run (978 MHz, R820T): nothing at clean gains; auto overloads and shows bursts.
+    results = [rc.GainResult(g, analysis()) for g in ("0.0", "19.7", "29.7", "40.2")]
+    results.append(rc.GainResult("auto", analysis(clipped=0.006, uplinks=[(0.2, -5.3), (1.7, -6.0)])))
+    text = "\n".join(rc.verdict(results, rc.UAT_HZ))
+    assert "Overload: samples clip at gain auto." in text
+    assert "No FIS-B uplink bursts at any gain that doesn't clip" in text
+    assert "Bursts at gains that clip are left out" in text
+    assert "not FIS-B timing" not in text
+
+
+def test_verdict_when_every_gain_clips() -> None:
+    results = [rc.GainResult(g, analysis(clipped=0.02, uplinks=SPREAD)) for g in ("40.2", "49.6")]
+    text = "\n".join(rc.verdict(results, rc.UAT_HZ))
+    assert "Every gain tried clips" in text
+    assert "not FIS-B timing" not in text
 
 
 def test_verdict_uplinks_only_when_clipping() -> None:
